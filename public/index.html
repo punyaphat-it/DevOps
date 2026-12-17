@@ -7,9 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Smart Library" />
   <title>ระบบยืม-คืนหนังสือห้องสมุด | Mobile Web App</title>
-  <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -233,8 +233,8 @@
 
         <div id="authFormsWrapper">
           <div class="segmented-tabs">
-            <button class="seg-btn active" id="tabLoginBtn" onclick="switchAuthTab('login')">เข้าสู่ระบบ (2.2.5)</button>
-            <button class="seg-btn" id="tabRegisterBtn" onclick="switchAuthTab('register')">สมัครสมาชิก (2.2.4)</button>
+            <button class="seg-btn active" id="tabLoginBtn" onclick="switchAuthTab('login')">เข้าสู่ระบบ</button>
+            <button class="seg-btn" id="tabRegisterBtn" onclick="switchAuthTab('register')">สมัครสมาชิก</button>
           </div>
 
           <!-- 2.2.5 Member Login -->
@@ -299,7 +299,7 @@
         <!-- 2.2.11 Admin Login -->
         <div id="adminLoginPanel">
           <form id="adminLoginForm" class="card form-card">
-            <h3>เข้าสู่ระบบผู้ดูแลระบบ (2.2.11)</h3>
+            <h3>เข้าสู่ระบบผู้ดูแลระบบ</h3>
             <div class="form-group">
               <label for="adminUsername">ชื่อผู้ใช้ผู้ดูแลระบบ *</label>
               <input type="text" id="adminUsername" placeholder="กรอกชื่อผู้ใช้แอดมิน" required />
@@ -327,9 +327,9 @@
           </div>
 
           <div class="segmented-tabs three-cols">
-            <button class="seg-btn active" data-admintab="members" onclick="switchAdminTab('members')">สมาชิก (2.2.12)</button>
-            <button class="seg-btn" data-admintab="addbook" onclick="switchAdminTab('addbook')">เพิ่มหนังสือ (2.2.13)</button>
-            <button class="seg-btn" data-admintab="borrowed" onclick="switchAdminTab('borrowed')">หนังสือที่ถูกยืม (2.2.14)</button>
+            <button class="seg-btn active" data-admintab="members" onclick="switchAdminTab('members')">สมาชิก</button>
+            <button class="seg-btn" data-admintab="addbook" onclick="switchAdminTab('addbook')">เพิ่มหนังสือ</button>
+            <button class="seg-btn" data-admintab="borrowed" onclick="switchAdminTab('borrowed')">หนังสือที่ถูกยืม</button>
           </div>
 
           <!-- 2.2.12 Members List -->
@@ -401,6 +401,6 @@
     </nav>
   </div>
 
-  <script src="/app.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>

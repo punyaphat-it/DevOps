@@ -2,14 +2,14 @@
   "name": "Smart Library - ระบบยืม-คืนหนังสือ",
   "short_name": "Smart Library",
   "description": "เว็บแอปพลิเคชันระบบยืม-คืนหนังสือห้องสมุด รองรับมือถือและเดสก์ท็อป",
-  "start_url": "/",
+  "start_url": "./",
   "display": "standalone",
   "background_color": "#f1f5f9",
   "theme_color": "#0f766e",
   "lang": "th",
   "icons": [
     {
-      "src": "/icon.svg",
+      "src": "./icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

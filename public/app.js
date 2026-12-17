@@ -34,13 +34,296 @@ function showToast(message, type = 'success') {
   }, 3200);
 }
 
+const USE_STATIC_ONLY = window.location.hostname.endsWith('github.io') || window.location.protocol === 'file:';
+const STATIC_DB_KEY = 'smart_library_static_db_v1';
+const STATIC_SESSION_KEY = 'smart_library_static_user_id';
+
+function loadStaticDb() {
+  try {
+    const raw = localStorage.getItem(STATIC_DB_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore storage errors
+  }
+  const initial = {
+    nextUserId: 4,
+    nextBookId: 7,
+    nextRecordId: 4,
+    users: [
+      { id: 1, username: 'admin', password: 'admin1234', full_name: 'ผู้ดูแลระบบ ห้องสมุด', email: 'admin@library.local', phone: '081-000-0001', role: 'admin', created_at: '2026-12-01' },
+      { id: 2, username: 'somchai', password: '123456', full_name: 'สมชาย ใจดี', email: 'somchai@example.com', phone: '089-123-4567', role: 'member', created_at: '2026-12-01' },
+      { id: 3, username: 'suda', password: '123456', full_name: 'สุดา รักการอ่าน', email: 'suda@example.com', phone: '086-765-4321', role: 'member', created_at: '2026-12-01' }
+    ],
+    books: [
+      { id: 1, isbn: '978-616-001-001', title: 'การเขียนโปรแกรมแอปพลิเคชันมือถือสมัยใหม่', author: 'ดร.กิตติพงษ์ พัฒนา', category: 'เทคโนโลยีสารสนเทศ', status: 'available' },
+      { id: 2, isbn: '978-616-001-002', title: 'พื้นฐานฐานข้อมูลและการออกแบบ SQL', author: 'อ.วรรณา ดาต้าเบส', category: 'ฐานข้อมูล', status: 'borrowed' },
+      { id: 3, isbn: '978-616-001-003', title: 'พัฒนาเว็บด้วย JavaScript & Node.js', author: 'ณัฐพล โค้ดดิ้ง', category: 'เขียนโปรแกรม', status: 'available' },
+      { id: 4, isbn: '978-616-001-004', title: 'UI/UX Design สำหรับอุปกรณ์พกพา', author: 'ปิยะธิดา ดีไซน์', category: 'การออกแบบ', status: 'available' },
+      { id: 5, isbn: '978-616-001-005', title: 'โครงสร้างข้อมูลและอัลกอริทึม', author: 'รศ.สมศักดิ์ วิทยาการ', category: 'วิทยาการคอมพิวเตอร์', status: 'borrowed' },
+      { id: 6, isbn: '978-616-001-006', title: 'ความมั่นคงปลอดภัยไซเบอร์เบื้องต้น', author: 'พลวัตร เซเคียว', category: 'เครือข่ายและความปลอดภัย', status: 'available' }
+    ],
+    records: [
+      { id: 1, user_id: 2, book_id: 2, borrow_date: '2026-12-10', due_date: '2026-12-17', return_date: null, status: 'borrowed', notes: 'ยืมเพื่อทำโครงงานฐานข้อมูล' },
+      { id: 2, user_id: 3, book_id: 5, borrow_date: '2026-12-08', due_date: '2026-12-15', return_date: null, status: 'borrowed', notes: 'เตรียมสอบปลายภาค' },
+      { id: 3, user_id: 2, book_id: 1, borrow_date: '2026-11-20', due_date: '2026-11-27', return_date: '2026-11-25', status: 'returned', notes: 'คืนตรงเวลา' }
+    ]
+  };
+  localStorage.setItem(STATIC_DB_KEY, JSON.stringify(initial));
+  return initial;
+}
+
+function saveStaticDb(db) {
+  localStorage.setItem(STATIC_DB_KEY, JSON.stringify(db));
+}
+
+function sanitizeStaticUser(u) {
+  if (!u) return null;
+  return {
+    id: u.id,
+    username: u.username,
+    fullName: u.full_name,
+    email: u.email,
+    phone: u.phone,
+    role: u.role,
+    createdAt: u.created_at
+  };
+}
+
+function staticApi(url, options = {}) {
+  const db = loadStaticDb();
+  const method = (options.method || 'GET').toUpperCase();
+  const body = options.body ? JSON.parse(options.body) : {};
+  const parsedUrl = new URL(url, 'http://localhost');
+  const pathname = parsedUrl.pathname;
+  const currentUserId = Number(localStorage.getItem(STATIC_SESSION_KEY) || 0);
+  const currentUser = db.users.find((u) => u.id === currentUserId) || null;
+  const today = formatDuePreview(0);
+
+  if (method === 'GET' && pathname === '/api/me') {
+    return { user: sanitizeStaticUser(currentUser) };
+  }
+
+  if (method === 'POST' && pathname === '/api/auth/register') {
+    const username = String(body.username || '').trim();
+    const password = String(body.password || '').trim();
+    const fullName = String(body.fullName || '').trim();
+    const email = String(body.email || '').trim();
+    const phone = String(body.phone || '').trim();
+    if (!username || !password || !fullName || !email || !phone) {
+      throw new Error('กรุณากรอกข้อมูลให้ครบถ้วน');
+    }
+    if (username.length < 3) throw new Error('ชื่อผู้ใช้ต้องมีอย่างน้อย 3 ตัวอักษร');
+    if (password.length < 4) throw new Error('รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร');
+    if (db.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) {
+      throw new Error('ชื่อผู้ใช้นี้ถูกใช้งานแล้ว กรุณาใช้ชื่ออื่น');
+    }
+    const newUser = {
+      id: db.nextUserId++,
+      username,
+      password,
+      full_name: fullName,
+      email,
+      phone,
+      role: 'member',
+      created_at: today
+    };
+    db.users.push(newUser);
+    saveStaticDb(db);
+    localStorage.setItem(STATIC_SESSION_KEY, String(newUser.id));
+    return { message: 'สมัครสมาชิกสำเร็จ', user: sanitizeStaticUser(newUser) };
+  }
+
+  if (method === 'POST' && pathname === '/api/auth/login') {
+    const username = String(body.username || '').trim();
+    const password = String(body.password || '').trim();
+    const user = db.users.find((u) => u.username.toLowerCase() === username.toLowerCase() && u.password === password);
+    if (!user) throw new Error('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+    if (user.role === 'admin') throw new Error('บัญชีนี้เป็นผู้ดูแลระบบ กรุณาเข้าสู่ระบบที่หน้าผู้ดูแลระบบ');
+    localStorage.setItem(STATIC_SESSION_KEY, String(user.id));
+    return { message: 'เข้าสู่ระบบสมาชิกสำเร็จ', user: sanitizeStaticUser(user) };
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/login') {
+    const username = String(body.username || '').trim();
+    const password = String(body.password || '').trim();
+    const user = db.users.find((u) => u.username.toLowerCase() === username.toLowerCase() && u.password === password);
+    if (!user) throw new Error('ชื่อผู้ใช้หรือรหัสผ่านผู้ดูแลระบบไม่ถูกต้อง');
+    if (user.role !== 'admin') throw new Error('บัญชีนี้ไม่มีสิทธิ์ผู้ดูแลระบบ');
+    localStorage.setItem(STATIC_SESSION_KEY, String(user.id));
+    return { message: 'เข้าสู่ระบบผู้ดูแลระบบสำเร็จ', user: sanitizeStaticUser(user) };
+  }
+
+  if (method === 'POST' && pathname === '/api/auth/logout') {
+    localStorage.removeItem(STATIC_SESSION_KEY);
+    return { message: 'ออกจากระบบเรียบร้อยแล้ว' };
+  }
+
+  if (method === 'GET' && pathname === '/api/books') {
+    const q = (parsedUrl.searchParams.get('q') || '').trim().toLowerCase();
+    const status = (parsedUrl.searchParams.get('status') || '').trim();
+    const category = (parsedUrl.searchParams.get('category') || '').trim();
+
+    const books = db.books
+      .filter((b) => {
+        if (q && !(`${b.title} ${b.author} ${b.isbn}`.toLowerCase().includes(q))) return false;
+        if ((status === 'available' || status === 'borrowed') && b.status !== status) return false;
+        if (category && b.category !== category) return false;
+        return true;
+      })
+      .map((b) => {
+        const activeRec = db.records.find((r) => r.book_id === b.id && r.status === 'borrowed');
+        const borrower = activeRec ? db.users.find((u) => u.id === activeRec.user_id) : null;
+        return {
+          ...b,
+          borrower_name: borrower ? borrower.full_name : null,
+          due_date: activeRec ? activeRec.due_date : null
+        };
+      })
+      .sort((a, b) => b.id - a.id);
+
+    const available = db.books.filter((b) => b.status === 'available').length;
+    const borrowed = db.books.filter((b) => b.status === 'borrowed').length;
+    const categories = [...new Set(db.books.map((b) => b.category))].sort();
+
+    return {
+      books,
+      summary: { total: db.books.length, available, borrowed },
+      categories
+    };
+  }
+
+  if (!currentUser) throw new Error('กรุณาเข้าสู่ระบบก่อนทำรายการ');
+
+  if (method === 'POST' && pathname === '/api/borrow') {
+    const bookId = Number(body.bookId);
+    const days = body.days === undefined ? 7 : Number(body.days);
+    const notes = String(body.notes || '').trim();
+    const book = db.books.find((b) => b.id === bookId);
+    if (!book) throw new Error('ไม่พบข้อมูลหนังสือที่เลือก');
+    if (book.status !== 'available') throw new Error('หนังสือเล่มนี้ถูกยืมไปแล้ว ไม่สามารถยืมซ้ำได้');
+
+    book.status = 'borrowed';
+    const record = {
+      id: db.nextRecordId++,
+      user_id: currentUser.id,
+      book_id: bookId,
+      borrow_date: today,
+      due_date: formatDuePreview(days),
+      return_date: null,
+      status: 'borrowed',
+      notes
+    };
+    db.records.push(record);
+    saveStaticDb(db);
+    return { message: 'ทำรายการยืมหนังสือสำเร็จ', record };
+  }
+
+  if (method === 'POST' && pathname === '/api/return') {
+    const recordId = Number(body.recordId);
+    const record = db.records.find((r) => r.id === recordId);
+    if (!record) throw new Error('ไม่พบรายการยืมหนังสือนี้');
+    if (record.user_id !== currentUser.id && currentUser.role !== 'admin') {
+      throw new Error('คุณไม่มีสิทธิ์คืนรายการยืมของผู้อื่น');
+    }
+    if (record.status !== 'borrowed') throw new Error('รายการนี้ได้ถูกคืนหนังสือเรียบร้อยแล้ว');
+
+    record.status = 'returned';
+    record.return_date = today;
+    const book = db.books.find((b) => b.id === record.book_id);
+    if (book) book.status = 'available';
+    saveStaticDb(db);
+    return { message: 'คืนหนังสือเรียบร้อยแล้ว', record };
+  }
+
+  if (method === 'GET' && pathname === '/api/my-borrows') {
+    const rows = db.records
+      .filter((r) => r.user_id === currentUser.id)
+      .map((r) => {
+        const b = db.books.find((bk) => bk.id === r.book_id) || {};
+        return { ...r, title: b.title || '', author: b.author || '', isbn: b.isbn || '', category: b.category || '' };
+      })
+      .sort((a, b) => (a.status === b.status ? b.id - a.id : a.status === 'borrowed' ? -1 : 1));
+    return { active: rows.filter((r) => r.status === 'borrowed'), history: rows };
+  }
+
+  if (currentUser.role !== 'admin') throw new Error('ไม่มีสิทธิ์เข้าถึงส่วนของผู้ดูแลระบบ');
+
+  if (method === 'GET' && pathname === '/api/admin/members') {
+    const members = db.users
+      .filter((u) => u.role === 'member')
+      .map((u) => {
+        const userRecs = db.records.filter((r) => r.user_id === u.id);
+        return {
+          id: u.id,
+          username: u.username,
+          full_name: u.full_name,
+          email: u.email,
+          phone: u.phone,
+          role: u.role,
+          created_at: u.created_at,
+          active_borrows: userRecs.filter((r) => r.status === 'borrowed').length,
+          total_borrows: userRecs.length
+        };
+      })
+      .sort((a, b) => b.id - a.id);
+    return { members };
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/books') {
+    const isbn = String(body.isbn || '').trim();
+    const title = String(body.title || '').trim();
+    const author = String(body.author || '').trim();
+    const category = String(body.category || '').trim();
+    if (!isbn || !title || !author || !category) throw new Error('กรุณากรอกข้อมูลหนังสือให้ครบถ้วน');
+    if (db.books.some((b) => b.isbn === isbn)) throw new Error('รหัส ISBN นี้มีอยู่ในระบบแล้ว');
+    const book = { id: db.nextBookId++, isbn, title, author, category, status: 'available' };
+    db.books.push(book);
+    saveStaticDb(db);
+    return { message: 'เพิ่มรายการหนังสือสำเร็จ', book };
+  }
+
+  if (method === 'GET' && pathname === '/api/admin/borrowed') {
+    const borrowed = db.records
+      .filter((r) => r.status === 'borrowed')
+      .map((r) => {
+        const b = db.books.find((bk) => bk.id === r.book_id) || {};
+        const u = db.users.find((usr) => usr.id === r.user_id) || {};
+        return {
+          record_id: r.id,
+          borrow_date: r.borrow_date,
+          due_date: r.due_date,
+          notes: r.notes,
+          book_id: b.id,
+          isbn: b.isbn || '',
+          title: b.title || '',
+          author: b.author || '',
+          category: b.category || '',
+          user_id: u.id,
+          username: u.username || '',
+          full_name: u.full_name || '',
+          phone: u.phone || '',
+          email: u.email || '',
+          is_overdue: r.due_date < today ? 1 : 0
+        };
+      })
+      .sort((a, b) => a.due_date.localeCompare(b.due_date));
+    return { borrowed };
+  }
+
+  throw new Error('ไม่พบเส้นทาง API ที่ร้องขอ');
+}
+
 async function api(url, options = {}) {
+  if (USE_STATIC_ONLY) {
+    return staticApi(url, options);
+  }
   const config = {
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options
   };
-  const res = await fetch(url, config);
+  const targetUrl = url.startsWith('/') ? `.${url}` : url;
+  const res = await fetch(targetUrl, config);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
@@ -680,7 +963,7 @@ window.logout = logout;
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
 }
 

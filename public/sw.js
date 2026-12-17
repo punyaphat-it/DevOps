@@ -1,11 +1,11 @@
-const CACHE_NAME = 'smart-library-v2';
+const CACHE_NAME = 'smart-library-v3';
 const STATIC_ASSETS = [
-  '/',
-  '/index.html',
-  '/styles.css',
-  '/app.js',
-  '/icon.svg',
-  '/manifest.webmanifest'
+  './',
+  './index.html',
+  './styles.css',
+  './app.js',
+  './icon.svg',
+  './manifest.webmanifest'
 ];
 
 self.addEventListener('install', (event) => {
