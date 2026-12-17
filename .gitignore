@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Runtime SQLite database files
+data/*.db
+data/*.db-shm
+data/*.db-wal
+
+# Environment & logs
+.env
+*.log
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/

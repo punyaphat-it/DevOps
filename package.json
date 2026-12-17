@@ -1,0 +1,10 @@
+{
+  "name": "library-web-app",
+  "version": "1.0.0",
+  "description": "Mobile-first Library Book Borrowing & Returning Web Application (2.2 - 2.4)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --no-warnings server.js",
+    "test": "node --no-warnings tests/test_app.js"
+  }
+}

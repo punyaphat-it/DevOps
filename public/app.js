@@ -1,0 +1,681 @@
+const state = {
+  user: null,
+  books: [],
+  summary: { total: 0, available: 0, borrowed: 0 },
+  categories: [],
+  myActiveBorrows: [],
+  myHistory: [],
+  historyFilter: 'all',
+  bookFilter: { q: '', status: '', category: '' },
+  adminMembers: [],
+  adminBorrowed: [],
+  adminTab: 'members',
+  route: 'home'
+};
+
+let toastTimer = null;
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function showToast(message, type = 'success') {
+  const el = document.getElementById('toast');
+  el.textContent = message;
+  el.className = `toast ${type}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.classList.add('hidden');
+  }, 3200);
+}
+
+async function api(url, options = {}) {
+  const config = {
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options
+  };
+  const res = await fetch(url, config);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์');
+  }
+  return data;
+}
+
+function formatDuePreview(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + Number(days || 7));
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function navigate(route) {
+  state.route = route;
+  document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+  const target = document.getElementById(`view-${route}`);
+  if (target) target.classList.add('active');
+
+  document.querySelectorAll('.nav-pill, .bottom-item').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.route === route);
+  });
+
+  if (route === 'home' || route === 'books' || route === 'borrow') {
+    loadBooks();
+  }
+  if (route === 'return' || route === 'history') {
+    loadMyBorrows();
+  }
+  if (route === 'admin' && state.user?.role === 'admin') {
+    loadAdminData();
+  }
+
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function renderAuthState() {
+  const chip = document.getElementById('userChip');
+  const greeting = document.getElementById('homeGreeting');
+  const quickAuth = document.getElementById('homeQuickAuth');
+  const profileCard = document.getElementById('memberProfileCard');
+  const authForms = document.getElementById('authFormsWrapper');
+  const profileInfo = document.getElementById('memberProfileInfo');
+
+  const borrowNotice = document.getElementById('borrowAuthNotice');
+  const borrowForm = document.getElementById('borrowForm');
+  const returnNotice = document.getElementById('returnAuthNotice');
+  const historyNotice = document.getElementById('historyAuthNotice');
+  const historyFilterBar = document.getElementById('historyFilterBar');
+
+  const adminLoginPanel = document.getElementById('adminLoginPanel');
+  const adminDashboard = document.getElementById('adminDashboard');
+  const adminNameLabel = document.getElementById('adminNameLabel');
+
+  const u = state.user;
+  if (!u) {
+    chip.innerHTML = `<button class="chip-btn" onclick="navigate('auth')">เข้าสู่ระบบ</button>`;
+    greeting.textContent = 'ยินดีต้อนรับสู่ระบบห้องสมุด';
+    quickAuth.innerHTML = `
+      <button class="btn btn-secondary" onclick="navigate('auth'); switchAuthTab('login')">เข้าสู่ระบบสมาชิก</button>
+      <button class="btn btn-outline" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.45);" onclick="navigate('auth'); switchAuthTab('register')">สมัครสมาชิก</button>
+    `;
+
+    profileCard.classList.add('hidden');
+    authForms.classList.remove('hidden');
+
+    borrowNotice.classList.remove('hidden');
+    borrowForm.classList.add('hidden');
+    returnNotice.classList.remove('hidden');
+    historyNotice.classList.remove('hidden');
+    historyFilterBar.classList.add('hidden');
+
+    adminLoginPanel.classList.remove('hidden');
+    adminDashboard.classList.add('hidden');
+  } else {
+    const roleLabel = u.role === 'admin' ? 'ผู้ดูแลระบบ' : 'สมาชิก';
+    chip.innerHTML = `<button class="chip-btn" onclick="navigate('${u.role === 'admin' ? 'admin' : 'auth'}')">${escapeHtml(u.fullName)} (${roleLabel})</button>`;
+    greeting.textContent = `สวัสดีคุณ ${u.fullName}`;
+    quickAuth.innerHTML = `
+      <button class="btn btn-secondary" onclick="navigate('borrow')">ยืมหนังสือทันที</button>
+      <button class="btn btn-outline" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.45);" onclick="navigate('return')">คืนหนังสือ</button>
+    `;
+
+    profileCard.classList.remove('hidden');
+    authForms.classList.add('hidden');
+    profileInfo.innerHTML = `
+      <div><strong>ชื่อ-นามสกุล:</strong> ${escapeHtml(u.fullName)}</div>
+      <div><strong>ชื่อผู้ใช้:</strong> ${escapeHtml(u.username)}</div>
+      <div><strong>อีเมล:</strong> ${escapeHtml(u.email)}</div>
+      <div><strong>เบอร์โทร:</strong> ${escapeHtml(u.phone)}</div>
+      <div><strong>สิทธิ์การใช้งาน:</strong> ${roleLabel}</div>
+    `;
+
+    borrowNotice.classList.add('hidden');
+    borrowForm.classList.remove('hidden');
+    returnNotice.classList.add('hidden');
+    historyNotice.classList.add('hidden');
+    historyFilterBar.classList.remove('hidden');
+
+    if (u.role === 'admin') {
+      adminLoginPanel.classList.add('hidden');
+      adminDashboard.classList.remove('hidden');
+      adminNameLabel.textContent = `${u.fullName} (@${u.username})`;
+    } else {
+      adminLoginPanel.classList.remove('hidden');
+      adminDashboard.classList.add('hidden');
+    }
+  }
+}
+
+function renderBookCard(book, { showBorrowButton = true } = {}) {
+  const isAvailable = book.status === 'available';
+  const badgeHtml = isAvailable
+    ? `<span class="badge badge-available">ว่าง (สามารถยืมได้)</span>`
+    : `<span class="badge badge-borrowed">ถูกยืมแล้ว</span>`;
+
+  const borrowerInfo = !isAvailable && book.due_date
+    ? `<span>กำหนดคืน: ${escapeHtml(book.due_date)}</span>`
+    : '';
+
+  const actionBtn = showBorrowButton
+    ? isAvailable
+      ? `<button class="btn btn-primary btn-sm" onclick="quickSelectBorrow(${book.id})">ยืมหนังสือเล่มนี้</button>`
+      : `<button class="btn btn-outline btn-sm" disabled>ถูกยืมแล้ว</button>`
+    : '';
+
+  return `
+    <article class="item-card">
+      <div class="item-top">
+        <h4 class="item-title">${escapeHtml(book.title)}</h4>
+        ${badgeHtml}
+      </div>
+      <div class="item-meta">
+        <span>ผู้แต่ง: ${escapeHtml(book.author)}</span>
+        <span>หมวดหมู่: ${escapeHtml(book.category)}</span>
+        <span>ISBN: ${escapeHtml(book.isbn)}</span>
+        ${borrowerInfo}
+      </div>
+      ${actionBtn ? `<div class="item-actions">${actionBtn}</div>` : ''}
+    </article>
+  `;
+}
+
+async function loadBooks() {
+  try {
+    const params = new URLSearchParams();
+    if (state.bookFilter.q) params.set('q', state.bookFilter.q);
+    if (state.bookFilter.status) params.set('status', state.bookFilter.status);
+    if (state.bookFilter.category) params.set('category', state.bookFilter.category);
+
+    const data = await api(`/api/books?${params.toString()}`);
+    state.books = data.books;
+    state.summary = data.summary;
+    state.categories = data.categories;
+
+    document.getElementById('statTotal').textContent = data.summary.total;
+    document.getElementById('statAvailable').textContent = data.summary.available;
+    document.getElementById('statBorrowed').textContent = data.summary.borrowed;
+
+    // Populate category dropdown while preserving selected value
+    const catSelect = document.getElementById('categoryFilter');
+    const prevCat = catSelect.value;
+    catSelect.innerHTML = `<option value="">ทุกหมวดหมู่</option>` +
+      data.categories.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    catSelect.value = prevCat;
+
+    // Home preview (4 books)
+    const homePreview = document.getElementById('homeBooksPreview');
+    homePreview.innerHTML = data.books.slice(0, 4).map((b) => renderBookCard(b)).join('') ||
+      `<div class="empty-state">ยังไม่มีข้อมูลหนังสือในระบบ</div>`;
+
+    // Full catalog
+    const booksList = document.getElementById('booksList');
+    booksList.innerHTML = data.books.map((b) => renderBookCard(b)).join('') ||
+      `<div class="empty-state">ไม่พบหนังสือที่ตรงกับเงื่อนไขการค้นหา</div>`;
+
+    // Borrow select dropdown (always load unfiltered for borrow view)
+    await refreshBorrowDropdown();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function refreshBorrowDropdown() {
+  const data = await api('/api/books');
+  const allBooks = data.books;
+  const select = document.getElementById('borrowBookSelect');
+  const currentVal = select.value;
+
+  select.innerHTML = `<option value="">-- กรุณาเลือกหนังสือ --</option>` +
+    allBooks.map((b) => {
+      const label = b.status === 'available'
+        ? `${b.title} (ว่าง)`
+        : `${b.title} [ถูกยืมแล้ว]`;
+      return `<option value="${b.id}" data-status="${b.status}">${escapeHtml(label)}</option>`;
+    }).join('');
+
+  if (currentVal && allBooks.some((b) => String(b.id) === currentVal)) {
+    select.value = currentVal;
+  }
+  updateBorrowHint();
+
+  const availableOnly = allBooks.filter((b) => b.status === 'available');
+  document.getElementById('borrowAvailableList').innerHTML = availableOnly.length
+    ? availableOnly.map((b) => renderBookCard(b)).join('')
+    : `<div class="empty-state">ขณะนี้ไม่มีหนังสือว่างให้ยืม</div>`;
+}
+
+function updateBorrowHint() {
+  const select = document.getElementById('borrowBookSelect');
+  const hint = document.getElementById('borrowBookHint');
+  const selectedOpt = select.options[select.selectedIndex];
+  if (!selectedOpt || !selectedOpt.value) {
+    hint.textContent = '';
+    return;
+  }
+  if (selectedOpt.dataset.status === 'borrowed') {
+    hint.textContent = '⚠️ หนังสือเล่มนี้ถูกยืมไปแล้ว ระบบจะไม่อนุญาตให้ยืมซ้ำ';
+    hint.style.color = '#b91c1c';
+  } else {
+    hint.textContent = '✅ หนังสือเล่มนี้ว่าง สามารถทำรายการยืมได้';
+    hint.style.color = '#15803d';
+  }
+}
+
+function quickSelectBorrow(bookId) {
+  if (!state.user) {
+    showToast('กรุณาเข้าสู่ระบบสมาชิกก่อนยืมหนังสือ', 'error');
+    navigate('auth');
+    return;
+  }
+  navigate('borrow');
+  setTimeout(() => {
+    const select = document.getElementById('borrowBookSelect');
+    select.value = String(bookId);
+    updateBorrowHint();
+  }, 100);
+}
+
+async function loadMyBorrows() {
+  const returnList = document.getElementById('returnList');
+  const historyList = document.getElementById('historyList');
+  if (!state.user) {
+    returnList.innerHTML = '';
+    historyList.innerHTML = '';
+    return;
+  }
+
+  try {
+    const data = await api('/api/my-borrows');
+    state.myActiveBorrows = data.active;
+    state.myHistory = data.history;
+
+    renderReturnList();
+    renderHistoryList();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function renderReturnList() {
+  const container = document.getElementById('returnList');
+  if (!state.myActiveBorrows.length) {
+    container.innerHTML = `<div class="empty-state">คุณไม่มีหนังสือที่ค้างส่งคืนในขณะนี้</div>`;
+    return;
+  }
+  container.innerHTML = state.myActiveBorrows.map((r) => `
+    <article class="item-card">
+      <div class="item-top">
+        <h4 class="item-title">${escapeHtml(r.title)}</h4>
+        <span class="badge badge-borrowed">กำลังยืม</span>
+      </div>
+      <div class="item-meta">
+        <span>ผู้แต่ง: ${escapeHtml(r.author)}</span>
+        <span>วันที่ยืม: ${escapeHtml(r.borrow_date)}</span>
+        <span>กำหนดคืน: ${escapeHtml(r.due_date)}</span>
+        ${r.notes ? `<span>หมายเหตุ: ${escapeHtml(r.notes)}</span>` : ''}
+      </div>
+      <div class="item-actions">
+        <button class="btn btn-primary btn-sm" onclick="handleReturn(${r.id})">ยืนยันคืนหนังสือ</button>
+      </div>
+    </article>
+  `).join('');
+}
+
+function renderHistoryList() {
+  const container = document.getElementById('historyList');
+  let items = state.myHistory;
+  if (state.historyFilter !== 'all') {
+    items = items.filter((r) => r.status === state.historyFilter);
+  }
+  if (!items.length) {
+    container.innerHTML = `<div class="empty-state">ยังไม่มีประวัติการยืม-คืนหนังสือ</div>`;
+    return;
+  }
+  container.innerHTML = items.map((r) => {
+    const isReturned = r.status === 'returned';
+    return `
+      <article class="item-card">
+        <div class="item-top">
+          <h4 class="item-title">${escapeHtml(r.title)}</h4>
+          <span class="badge ${isReturned ? 'badge-returned' : 'badge-borrowed'}">
+            ${isReturned ? 'คืนแล้ว' : 'กำลังยืม'}
+          </span>
+        </div>
+        <div class="item-meta">
+          <span>ISBN: ${escapeHtml(r.isbn)}</span>
+          <span>วันที่ยืม: ${escapeHtml(r.borrow_date)}</span>
+          <span>กำหนดคืน: ${escapeHtml(r.due_date)}</span>
+          <span>วันที่คืน: ${r.return_date ? escapeHtml(r.return_date) : '-'}</span>
+        </div>
+      </article>
+    `;
+  }).join('');
+}
+
+async function handleReturn(recordId) {
+  try {
+    const res = await api('/api/return', {
+      method: 'POST',
+      body: JSON.stringify({ recordId })
+    });
+    showToast(res.message, 'success');
+    await Promise.all([loadMyBorrows(), loadBooks()]);
+    if (state.user?.role === 'admin') {
+      loadAdminData();
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function switchAuthTab(tab) {
+  const loginForm = document.getElementById('loginForm');
+  const regForm = document.getElementById('registerForm');
+  const btnLogin = document.getElementById('tabLoginBtn');
+  const btnReg = document.getElementById('tabRegisterBtn');
+
+  if (tab === 'login') {
+    loginForm.classList.remove('hidden');
+    regForm.classList.add('hidden');
+    btnLogin.classList.add('active');
+    btnReg.classList.remove('active');
+  } else {
+    loginForm.classList.add('hidden');
+    regForm.classList.remove('hidden');
+    btnLogin.classList.remove('active');
+    btnReg.classList.add('active');
+  }
+}
+
+function fillMemberDemo(username, password) {
+  document.getElementById('loginUsername').value = username;
+  document.getElementById('loginPassword').value = password;
+}
+
+function fillAdminDemo() {
+  document.getElementById('adminUsername').value = 'admin';
+  document.getElementById('adminPassword').value = 'admin1234';
+}
+
+function switchAdminTab(tab) {
+  state.adminTab = tab;
+  document.querySelectorAll('[data-admintab]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.admintab === tab);
+  });
+  document.querySelectorAll('.admin-tab').forEach((el) => el.classList.add('hidden'));
+  document.getElementById(`adminTab-${tab}`).classList.remove('hidden');
+
+  if (tab === 'members' || tab === 'borrowed') {
+    loadAdminData();
+  }
+}
+
+async function loadAdminData() {
+  if (state.user?.role !== 'admin') return;
+  try {
+    const [membersRes, borrowedRes] = await Promise.all([
+      api('/api/admin/members'),
+      api('/api/admin/borrowed')
+    ]);
+    state.adminMembers = membersRes.members;
+    state.adminBorrowed = borrowedRes.borrowed;
+    renderAdminMembers();
+    renderAdminBorrowed();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function renderAdminMembers() {
+  const q = (document.getElementById('adminMemberSearch').value || '').trim().toLowerCase();
+  const list = state.adminMembers.filter((m) =>
+    !q ||
+    m.full_name.toLowerCase().includes(q) ||
+    m.username.toLowerCase().includes(q) ||
+    m.phone.toLowerCase().includes(q)
+  );
+  const el = document.getElementById('adminMembersList');
+  if (!list.length) {
+    el.innerHTML = `<div class="empty-state">ไม่พบข้อมูลสมาชิก</div>`;
+    return;
+  }
+  el.innerHTML = list.map((m) => `
+    <article class="item-card">
+      <div class="item-top">
+        <h4 class="item-title">${escapeHtml(m.full_name)}</h4>
+        <span class="badge ${m.active_borrows > 0 ? 'badge-borrowed' : 'badge-available'}">
+          กำลังยืม ${m.active_borrows || 0} เล่ม
+        </span>
+      </div>
+      <div class="item-meta">
+        <span>Username: @${escapeHtml(m.username)}</span>
+        <span>อีเมล: ${escapeHtml(m.email)}</span>
+        <span>โทร: ${escapeHtml(m.phone)}</span>
+        <span>ยืมสะสม: ${m.total_borrows || 0} ครั้ง</span>
+      </div>
+    </article>
+  `).join('');
+}
+
+function renderAdminBorrowed() {
+  const el = document.getElementById('adminBorrowedList');
+  if (!state.adminBorrowed.length) {
+    el.innerHTML = `<div class="empty-state">ไม่มีรายการหนังสือที่ถูกยืมในขณะนี้</div>`;
+    return;
+  }
+  el.innerHTML = state.adminBorrowed.map((b) => `
+    <article class="item-card">
+      <div class="item-top">
+        <h4 class="item-title">${escapeHtml(b.title)}</h4>
+        <span class="badge ${b.is_overdue ? 'badge-overdue' : 'badge-borrowed'}">
+          ${b.is_overdue ? 'เกินกำหนดคืน' : 'กำลังถูกยืม'}
+        </span>
+      </div>
+      <div class="item-meta">
+        <span>ISBN: ${escapeHtml(b.isbn)}</span>
+        <span>ผู้ยืม: ${escapeHtml(b.full_name)} (@${escapeHtml(b.username)})</span>
+        <span>เบอร์โทร: ${escapeHtml(b.phone)}</span>
+        <span>วันที่ยืม: ${escapeHtml(b.borrow_date)}</span>
+        <span>กำหนดคืน: ${escapeHtml(b.due_date)}</span>
+      </div>
+      <div class="item-actions">
+        <button class="btn btn-outline btn-sm" onclick="handleReturn(${b.record_id})">รับคืนหนังสือ</button>
+      </div>
+    </article>
+  `).join('');
+}
+
+async function logout() {
+  try {
+    await api('/api/auth/logout', { method: 'POST' });
+    state.user = null;
+    state.myActiveBorrows = [];
+    state.myHistory = [];
+    renderAuthState();
+    showToast('ออกจากระบบเรียบร้อยแล้ว');
+    navigate('home');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function bindEvents() {
+  document.querySelectorAll('.nav-pill, .bottom-item').forEach((btn) => {
+    btn.addEventListener('click', () => navigate(btn.dataset.route));
+  });
+
+  document.getElementById('bookSearch').addEventListener('input', (e) => {
+    state.bookFilter.q = e.target.value;
+    loadBooks();
+  });
+
+  document.getElementById('statusFilterChips').addEventListener('click', (e) => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    document.querySelectorAll('#statusFilterChips .chip').forEach((c) => c.classList.remove('active'));
+    btn.classList.add('active');
+    state.bookFilter.status = btn.dataset.status;
+    loadBooks();
+  });
+
+  document.getElementById('categoryFilter').addEventListener('change', (e) => {
+    state.bookFilter.category = e.target.value;
+    loadBooks();
+  });
+
+  document.getElementById('borrowBookSelect').addEventListener('change', updateBorrowHint);
+
+  const borrowDaysEl = document.getElementById('borrowDays');
+  const updateDueText = () => {
+    document.getElementById('borrowDuePreview').textContent = `กำหนดวันส่งคืน: ${formatDuePreview(borrowDaysEl.value)}`;
+  };
+  borrowDaysEl.addEventListener('change', updateDueText);
+  updateDueText();
+
+  document.getElementById('borrowForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const bookId = Number(document.getElementById('borrowBookSelect').value);
+    const days = Number(document.getElementById('borrowDays').value);
+    const notes = document.getElementById('borrowNotes').value;
+    try {
+      const res = await api('/api/borrow', {
+        method: 'POST',
+        body: JSON.stringify({ bookId, days, notes })
+      });
+      showToast(res.message, 'success');
+      document.getElementById('borrowNotes').value = '';
+      await Promise.all([loadBooks(), loadMyBorrows()]);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('historyFilterBar').addEventListener('click', (e) => {
+    const btn = e.target.closest('.chip');
+    if (!btn) return;
+    document.querySelectorAll('#historyFilterBar .chip').forEach((c) => c.classList.remove('active'));
+    btn.classList.add('active');
+    state.historyFilter = btn.dataset.hfilter;
+    renderHistoryList();
+  });
+
+  document.getElementById('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const username = document.getElementById('loginUsername').value;
+    const password = document.getElementById('loginPassword').value;
+    try {
+      const res = await api('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username, password })
+      });
+      state.user = res.user;
+      renderAuthState();
+      showToast(res.message, 'success');
+      navigate('home');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('registerForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fullName = document.getElementById('regFullName').value;
+    const username = document.getElementById('regUsername').value;
+    const email = document.getElementById('regEmail').value;
+    const phone = document.getElementById('regPhone').value;
+    const password = document.getElementById('regPassword').value;
+    const confirmPassword = document.getElementById('regConfirmPassword').value;
+
+    if (password !== confirmPassword) {
+      showToast('รหัสผ่านและยืนยันรหัสผ่านไม่ตรงกัน', 'error');
+      return;
+    }
+
+    try {
+      const res = await api('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ fullName, username, email, phone, password })
+      });
+      state.user = res.user;
+      e.target.reset();
+      renderAuthState();
+      showToast(res.message, 'success');
+      navigate('home');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('adminLoginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const username = document.getElementById('adminUsername').value;
+    const password = document.getElementById('adminPassword').value;
+    try {
+      const res = await api('/api/admin/login', {
+        method: 'POST',
+        body: JSON.stringify({ username, password })
+      });
+      state.user = res.user;
+      renderAuthState();
+      showToast(res.message, 'success');
+      await loadAdminData();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('adminMemberSearch').addEventListener('input', renderAdminMembers);
+
+  document.getElementById('addBookForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const isbn = document.getElementById('bookIsbn').value;
+    const title = document.getElementById('bookTitle').value;
+    const author = document.getElementById('bookAuthor').value;
+    const category = document.getElementById('bookCategory').value;
+    try {
+      const res = await api('/api/admin/books', {
+        method: 'POST',
+        body: JSON.stringify({ isbn, title, author, category })
+      });
+      showToast(res.message, 'success');
+      e.target.reset();
+      await loadBooks();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+}
+
+async function init() {
+  bindEvents();
+  try {
+    const me = await api('/api/me');
+    state.user = me.user;
+  } catch {
+    state.user = null;
+  }
+  renderAuthState();
+  await loadBooks();
+  if (state.user?.role === 'admin') {
+    await loadAdminData();
+  }
+}
+
+window.navigate = navigate;
+window.switchAuthTab = switchAuthTab;
+window.fillMemberDemo = fillMemberDemo;
+window.fillAdminDemo = fillAdminDemo;
+window.switchAdminTab = switchAdminTab;
+window.quickSelectBorrow = quickSelectBorrow;
+window.handleReturn = handleReturn;
+window.logout = logout;
+
+init();
