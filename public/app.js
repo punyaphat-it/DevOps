@@ -678,4 +678,10 @@ window.quickSelectBorrow = quickSelectBorrow;
 window.handleReturn = handleReturn;
 window.logout = logout;
 
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+
 init();
