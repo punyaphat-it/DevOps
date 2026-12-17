@@ -101,6 +101,10 @@ body {
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
+  max-width: 185px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Desktop Nav */
@@ -590,6 +594,8 @@ select:focus {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-bottom: 12px;
 }
 
@@ -611,7 +617,7 @@ select:focus {
 /* Toast */
 .toast {
   position: fixed;
-  top: 74px;
+  bottom: 78px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 50;
@@ -676,6 +682,10 @@ select:focus {
 @media (min-width: 768px) {
   .app-shell {
     padding-bottom: 24px;
+  }
+  .toast {
+    top: 74px;
+    bottom: auto;
   }
   .desktop-nav {
     display: flex;

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-library-v1';
+const CACHE_NAME = 'smart-library-v2';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
